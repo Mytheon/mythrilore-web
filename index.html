@@ -48,27 +48,29 @@
         .mobile-web #canvas { width: auto; height: auto; }
         .mobile-web #welcome { position: fixed; }
         #text-entry {
-            position: fixed;
+            position: absolute;
             inset: 0;
             z-index: 1;
-            padding: env(safe-area-inset-top) max(.25rem, env(safe-area-inset-right))
-                0 max(.25rem, env(safe-area-inset-left));
+            pointer-events: none;
         }
-        #text-entry form {
-            display: flex;
-            gap: .25rem;
-            max-width: 36rem;
-            margin: .25rem auto 0;
-            padding: .25rem;
-            background: #182922;
-        }
+        #text-entry form { position: absolute; margin: 0; }
         #text-entry input {
-            flex: 1;
+            appearance: none;
+            box-sizing: border-box;
+            display: block;
+            width: 100%;
+            height: 100%;
             min-width: 0;
-            padding-inline: .5rem;
+            border: 0;
+            border-radius: 0;
+            padding: 0 4px;
+            color: #e0e0e0;
+            background: transparent;
             font: 16px system-ui, sans-serif;
+            pointer-events: auto;
         }
-        #text-entry button { padding-inline: .5rem; }
+        #text-entry input::placeholder, #text-entry input:disabled { color: #aaa; }
+        #text-entry input:focus { outline: 1px solid #aaa; outline-offset: -1px; }
         #welcome {
             position: absolute;
             inset: 0;
@@ -125,17 +127,10 @@
             </section>
         </main>
     </div>
-    <div id="text-entry" role="dialog" aria-modal="true" aria-label="Game text entry" hidden>
-        <form autocomplete="off">
-            <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
-            <button type="button" id="text-done">Done</button>
-            <button type="submit">Submit</button>
-            <button type="button" id="text-cancel">Cancel</button>
-        </form>
-    </div>
+    <div id="text-entry" hidden></div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":90288,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":90608,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
@@ -145,47 +140,60 @@
         const mobileWeb = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
 
         function installTextEntry() {
-            const overlay = document.getElementById('text-entry');
-            const form = overlay.querySelector('form');
-            const input = form.querySelector('input');
-            let complete;
-
-            function close() {
-                input.value = '';
-                overlay.hidden = true;
-                canvas.inert = false;
-                complete = undefined;
-            }
-
-            function finish(action) {
-                const callback = complete;
-                const value = action === 'cancel' ? '' : input.value;
-                close();
-                callback?.(action, value);
-            }
-
-            form.addEventListener('submit', event => {
-                event.preventDefault();
-                finish('submit');
-            });
-            document.getElementById('text-done').addEventListener('click', () => finish('done'));
-            document.getElementById('text-cancel').addEventListener('click', () => finish('cancel'));
+            const layer = document.getElementById('text-entry');
+            layer.hidden = false;
 
             window.mythriloreTextEntry = {
-                open(label, value, secret, maxLength, callback) {
+                bindField(label, secret, maxLength, onInput) {
+                    const form = document.createElement('form');
+                    const input = document.createElement('input');
+                    form.hidden = true;
+                    form.autocomplete = 'off';
                     input.type = secret ? 'password' : 'text';
+                    input.autocomplete = 'off';
+                    input.autocapitalize = 'off';
+                    input.spellcheck = false;
                     input.placeholder = label;
                     input.setAttribute('aria-label', label);
                     if (maxLength > 0) input.maxLength = maxLength;
-                    else input.removeAttribute('maxlength');
-                    input.value = value;
-                    complete = callback;
-                    canvas.inert = true;
-                    overlay.hidden = false;
+
+                    input.addEventListener('input', () => onInput(input.value, false));
+                    form.addEventListener('submit', event => {
+                        event.preventDefault();
+                        onInput(input.value, true);
+                    });
+
+                    form.append(input);
+                    layer.append(form);
+
+                    return {
+                        setLayout(x, y, width, height, fontSize, editable) {
+                            form.hidden = width <= 0 || height <= 0;
+                            input.disabled = !editable;
+                            if (form.hidden) return;
+                            const bounds = canvas.getBoundingClientRect();
+                            const origin = layer.getBoundingClientRect();
+                            const scaleX = bounds.width / canvas.width;
+                            const scaleY = bounds.height / canvas.height;
+                            form.style.left = `${bounds.left - origin.left + x * scaleX}px`;
+                            form.style.top = `${bounds.top - origin.top + y * scaleY}px`;
+                            form.style.width = `${width * scaleX}px`;
+                            form.style.height = `${height * scaleY}px`;
+                            input.style.fontSize = `${Math.max(16, fontSize * scaleY)}px`;
+                        },
+                        setValue(value) {
+                            if (input.value !== value) input.value = value;
+                        },
+                        hasFocus() { return document.activeElement === input; },
+                        remove() {
+                            input.value = '';
+                            form.remove();
+                        },
+                    };
                 },
-                close,
             };
         }
+
         function installDesktopLayout() {
             const viewport = window.visualViewport;
             let pendingFit = null;
