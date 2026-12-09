@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=contain, interactive-widget=resizes-visual">
     <meta name="theme-color" content="#14231e">
     <meta name="description" content="Play Mythrilore, a shared online world, in your browser.">
     <title>Mythrilore</title>
@@ -25,9 +25,6 @@
             inset: 0;
             height: 100dvh;
             overflow: clip;
-            box-sizing: border-box;
-            padding: env(safe-area-inset-top) env(safe-area-inset-right)
-                     env(safe-area-inset-bottom) env(safe-area-inset-left);
         }
         #frame:has(#welcome[hidden]) { touch-action: none; }
         #game {
@@ -44,16 +41,6 @@
             touch-action: none;
         }
         #canvas:focus { outline: none; }
-        /* Keep Godot's keyboard fields focusable without making Safari pan or zoom to them. */
-        #game > :is(input, textarea, .ime) {
-            position: absolute !important;
-            inset: 0 auto auto 0 !important;
-            width: 1px !important;
-            height: 1px !important;
-            font-size: 16px !important;
-            opacity: 0;
-            pointer-events: none;
-        }
         #welcome {
             position: absolute;
             inset: 0;
@@ -120,48 +107,26 @@
     </div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":87796,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
-        const frame = document.getElementById('frame');
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":86468,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
         const play = document.getElementById('play');
         const progress = document.getElementById('progress');
         const statusText = document.getElementById('status');
-        const viewport = window.visualViewport;
-        const virtualKeyboardFields = '#game > :is(input, textarea)';
-        const keyboardFields = `${virtualKeyboardFields}, #game > .ime`;
-        let layoutWidth = 0;
-        let keyboardOccludesGame = false;
 
         function fitCanvas() {
-            const field = document.activeElement;
-            const editing = field.matches(virtualKeyboardFields);
-            const widthChanged = frame.clientWidth !== layoutWidth;
-            // Browser chrome can shift slightly without opening the keyboard.
-            const occluded = viewport && (editing || keyboardOccludesGame)
-                && frame.clientHeight - viewport.height * viewport.scale > 48;
-            if (keyboardOccludesGame && !occluded && editing && !widthChanged) {
-                // Some native dismissal actions leave the browser field focused.
-                field.blur();
-            }
-            keyboardOccludesGame = occluded;
-            if (!widthChanged && (editing || occluded)) return;
-            layoutWidth = frame.clientWidth;
-
-            // Align the displayed rectangle and backing buffer to the same device pixels.
+            // Keep the backing buffer and CSS size aligned to the layout viewport's pixels.
             const rect = game.getBoundingClientRect();
-            const pixelRatio = window.devicePixelRatio * (viewport?.scale ?? 1);
-            const x = rect.left - (viewport?.offsetLeft ?? 0);
-            const y = rect.top - (viewport?.offsetTop ?? 0);
-            const left = Math.ceil(x * pixelRatio);
-            const top = Math.ceil(y * pixelRatio);
-            const width = Math.floor((x + rect.width) * pixelRatio) - left;
-            const height = Math.floor((y + rect.height) * pixelRatio) - top;
+            const pixelRatio = window.devicePixelRatio;
+            const left = Math.ceil(rect.left * pixelRatio);
+            const top = Math.ceil(rect.top * pixelRatio);
+            const width = Math.floor(rect.right * pixelRatio) - left;
+            const height = Math.floor(rect.bottom * pixelRatio) - top;
             if (width <= 0 || height <= 0) return;
 
-            canvas.style.left = `${left / pixelRatio - x}px`;
-            canvas.style.top = `${top / pixelRatio - y}px`;
+            canvas.style.left = `${left / pixelRatio - rect.left}px`;
+            canvas.style.top = `${top / pixelRatio - rect.top}px`;
             canvas.style.width = `${width / pixelRatio}px`;
             canvas.style.height = `${height / pixelRatio}px`;
             if (canvas.width !== width) canvas.width = width;
@@ -169,29 +134,8 @@
         }
 
         window.addEventListener('resize', fitCanvas);
-        viewport?.addEventListener('resize', fitCanvas);
         new ResizeObserver(fitCanvas).observe(game);
         fitCanvas();
-
-        game.addEventListener('keydown', (event) => {
-            if (event.key !== 'Enter' || !event.target.matches(virtualKeyboardFields)) return;
-            // Godot normally forwards this Enter to the active LineEdit as a submission.
-            event.stopPropagation();
-            if (event.isComposing) return;
-            event.preventDefault();
-            event.target.blur();
-        }, true);
-
-        game.addEventListener('focusout', (event) => {
-            if (!event.target.matches(keyboardFields)) return;
-            // A tap on another game field can reopen the browser input in the same frame.
-            requestAnimationFrame(() => {
-                if (!document.activeElement.matches(keyboardFields)) {
-                    window.mythriloreKeyboardDismissed?.();
-                    fitCanvas();
-                }
-            });
-        });
 
         function showStatus(message) {
             statusText.hidden = false;
@@ -219,7 +163,6 @@
                         },
                     });
                     welcome.hidden = true;
-                    canvas.focus({ preventScroll: true });
                 } catch (error) {
                     console.error(error);
                     canvas.inert = true;
