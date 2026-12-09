@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=contain, interactive-widget=resizes-visual">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#14231e">
     <meta name="description" content="Play Mythrilore, a shared online world, in your browser.">
     <title>Mythrilore</title>
@@ -23,15 +23,15 @@
         #frame {
             position: fixed;
             inset: 0;
-            height: 100dvh;
-            overflow: clip;
+            box-sizing: border-box;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right)
+                     env(safe-area-inset-bottom) env(safe-area-inset-left);
         }
-        #frame:has(#welcome[hidden]) { touch-action: none; }
         #game {
             position: relative;
             width: 100%;
             height: 100%;
-            overflow: clip;
+            overflow: hidden;
             isolation: isolate;
         }
         #canvas {
@@ -41,6 +41,16 @@
             touch-action: none;
         }
         #canvas:focus { outline: none; }
+        /* Keep Godot's keyboard fields focusable without making Safari pan or zoom to them. */
+        #game > :is(input, textarea, .ime) {
+            position: absolute !important;
+            inset: 0 auto auto 0 !important;
+            width: 1px !important;
+            height: 1px !important;
+            font-size: 16px !important;
+            opacity: 0;
+            pointer-events: none;
+        }
         #welcome {
             position: absolute;
             inset: 0;
@@ -79,12 +89,6 @@
         button:focus-visible { outline: 2px solid #fff3d7; outline-offset: 4px; }
         progress { width: min(100%, 16rem); accent-color: #ebce8d; }
         #status { margin-bottom: 0; }
-        @media (max-height: 360px) and (orientation: landscape) {
-            #welcome { padding: .5rem; }
-            .card { padding: .75rem 1rem; }
-            h1 { font-size: clamp(1.75rem, 14vh, 2.5rem); }
-            p { margin: .25rem 0 .5rem; }
-        }
     </style>
 </head>
 <body>
@@ -107,26 +111,36 @@
     </div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":86468,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":87252,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const frame = document.getElementById('frame');
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
         const play = document.getElementById('play');
         const progress = document.getElementById('progress');
         const statusText = document.getElementById('status');
+        const viewport = window.visualViewport;
 
         function fitCanvas() {
-            // Keep the backing buffer and CSS size aligned to the layout viewport's pixels.
+            if (viewport) {
+                frame.style.left = `${viewport.offsetLeft}px`;
+                frame.style.top = `${viewport.offsetTop}px`;
+                frame.style.width = `${viewport.width}px`;
+                frame.style.height = `${viewport.height}px`;
+            }
+            // Align the displayed rectangle and backing buffer to the same device pixels.
             const rect = game.getBoundingClientRect();
-            const pixelRatio = window.devicePixelRatio;
-            const left = Math.ceil(rect.left * pixelRatio);
-            const top = Math.ceil(rect.top * pixelRatio);
-            const width = Math.floor(rect.right * pixelRatio) - left;
-            const height = Math.floor(rect.bottom * pixelRatio) - top;
+            const pixelRatio = window.devicePixelRatio * (viewport?.scale ?? 1);
+            const x = rect.left - (viewport?.offsetLeft ?? 0);
+            const y = rect.top - (viewport?.offsetTop ?? 0);
+            const left = Math.ceil(x * pixelRatio);
+            const top = Math.ceil(y * pixelRatio);
+            const width = Math.floor((x + rect.width) * pixelRatio) - left;
+            const height = Math.floor((y + rect.height) * pixelRatio) - top;
             if (width <= 0 || height <= 0) return;
 
-            canvas.style.left = `${left / pixelRatio - rect.left}px`;
-            canvas.style.top = `${top / pixelRatio - rect.top}px`;
+            canvas.style.left = `${left / pixelRatio - x}px`;
+            canvas.style.top = `${top / pixelRatio - y}px`;
             canvas.style.width = `${width / pixelRatio}px`;
             canvas.style.height = `${height / pixelRatio}px`;
             if (canvas.width !== width) canvas.width = width;
@@ -134,7 +148,8 @@
         }
 
         window.addEventListener('resize', fitCanvas);
-        new ResizeObserver(fitCanvas).observe(game);
+        viewport?.addEventListener('resize', fitCanvas);
+        viewport?.addEventListener('scroll', fitCanvas);
         fitCanvas();
 
         function showStatus(message) {
@@ -163,6 +178,7 @@
                         },
                     });
                     welcome.hidden = true;
+                    canvas.focus({ preventScroll: true });
                 } catch (error) {
                     console.error(error);
                     canvas.inert = true;
