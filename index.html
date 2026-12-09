@@ -39,6 +39,36 @@
             touch-action: none;
         }
         #canvas:focus { outline: none; }
+        .mobile-web #game {
+            position: static;
+            width: auto;
+            height: auto;
+            overflow: visible;
+        }
+        .mobile-web #canvas { width: auto; height: auto; }
+        .mobile-web #welcome { position: fixed; }
+        #text-entry {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            padding: env(safe-area-inset-top) max(.25rem, env(safe-area-inset-right))
+                0 max(.25rem, env(safe-area-inset-left));
+        }
+        #text-entry form {
+            display: flex;
+            gap: .25rem;
+            max-width: 36rem;
+            margin: .25rem auto 0;
+            padding: .25rem;
+            background: #182922;
+        }
+        #text-entry input {
+            flex: 1;
+            min-width: 0;
+            padding-inline: .5rem;
+            font: 16px system-ui, sans-serif;
+        }
+        #text-entry button { padding-inline: .5rem; }
         #welcome {
             position: absolute;
             inset: 0;
@@ -95,73 +125,134 @@
             </section>
         </main>
     </div>
+    <div id="text-entry" role="dialog" aria-modal="true" aria-label="Game text entry" hidden>
+        <form autocomplete="off">
+            <input type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button type="button" id="text-done">Done</button>
+            <button type="submit">Submit</button>
+            <button type="button" id="text-cancel">Cancel</button>
+        </form>
+    </div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":87252,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":90288,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
         const play = document.getElementById('play');
         const progress = document.getElementById('progress');
         const statusText = document.getElementById('status');
-        const viewport = window.visualViewport;
-        let pendingFit = null;
-        let fittedLayoutWidth = null;
-        let restingGap = 0;
-        let keyboardOccludesGame = false;
+        const mobileWeb = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
 
-        function fitCanvas() {
-            pendingFit = null;
-            const layout = document.documentElement.getBoundingClientRect();
-            const widthChanged = fittedLayoutWidth !== layout.width;
-            const field = document.activeElement;
-            const editing = field?.matches('#game > :is(input, textarea)')
-                || (navigator.maxTouchPoints > 0 && field?.matches('#game > .ime[contenteditable="true"]'));
-            const scale = viewport?.scale ?? 1;
-            const viewportWidth = viewport?.width ?? layout.width;
-            const viewportHeight = viewport?.height ?? layout.height;
-            const gap = layout.height - viewportHeight * scale;
-            const viewportMatchesLayout = Math.abs(viewportWidth * scale - layout.width) <= 1;
-            if (viewportMatchesLayout) {
-                // Ignore small toolbar shifts when opening and wait for the full view when closing.
-                keyboardOccludesGame = (editing || keyboardOccludesGame)
-                    && gap - restingGap > (keyboardOccludesGame ? 1 : 48);
+        function installTextEntry() {
+            const overlay = document.getElementById('text-entry');
+            const form = overlay.querySelector('form');
+            const input = form.querySelector('input');
+            let complete;
+
+            function close() {
+                input.value = '';
+                overlay.hidden = true;
+                canvas.inert = false;
+                complete = undefined;
             }
 
-            // Hold the entire canvas geometry through input and its visual viewport transitions.
-            const useLayout = editing || keyboardOccludesGame || !viewportMatchesLayout;
-            if (!widthChanged && useLayout) return;
+            function finish(action) {
+                const callback = complete;
+                const value = action === 'cancel' ? '' : input.value;
+                close();
+                callback?.(action, value);
+            }
 
-            // On rotation, fit the full layout even if the visual viewport is still reduced or stale.
-            const pixelRatio = window.devicePixelRatio * (useLayout ? 1 : scale);
-            const width = Math.floor((useLayout ? layout.width : viewportWidth) * pixelRatio);
-            const height = Math.floor((useLayout ? layout.height : viewportHeight) * pixelRatio);
-            if (width <= 0 || height <= 0) return;
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                finish('submit');
+            });
+            document.getElementById('text-done').addEventListener('click', () => finish('done'));
+            document.getElementById('text-cancel').addEventListener('click', () => finish('cancel'));
 
-            fittedLayoutWidth = layout.width;
-            if (!useLayout) restingGap = gap;
-            game.style.left = `${useLayout ? window.scrollX : (viewport?.pageLeft ?? window.scrollX)}px`;
-            game.style.top = `${useLayout ? window.scrollY : (viewport?.pageTop ?? window.scrollY)}px`;
-            game.style.width = `${width / pixelRatio}px`;
-            game.style.height = `${height / pixelRatio}px`;
-            if (canvas.width !== width) canvas.width = width;
-            if (canvas.height !== height) canvas.height = height;
+            window.mythriloreTextEntry = {
+                open(label, value, secret, maxLength, callback) {
+                    input.type = secret ? 'password' : 'text';
+                    input.placeholder = label;
+                    input.setAttribute('aria-label', label);
+                    if (maxLength > 0) input.maxLength = maxLength;
+                    else input.removeAttribute('maxlength');
+                    input.value = value;
+                    complete = callback;
+                    canvas.inert = true;
+                    overlay.hidden = false;
+                },
+                close,
+            };
+        }
+        function installDesktopLayout() {
+            const viewport = window.visualViewport;
+            let pendingFit = null;
+            let fittedLayoutWidth = null;
+            let restingGap = 0;
+            let keyboardOccludesGame = false;
+
+            function fitCanvas() {
+                pendingFit = null;
+                const layout = document.documentElement.getBoundingClientRect();
+                const widthChanged = fittedLayoutWidth !== layout.width;
+                const field = document.activeElement;
+                const editing = field?.matches('#game > :is(input, textarea)')
+                    || (navigator.maxTouchPoints > 0 && field?.matches('#game > .ime[contenteditable="true"]'));
+                const scale = viewport?.scale ?? 1;
+                const viewportWidth = viewport?.width ?? layout.width;
+                const viewportHeight = viewport?.height ?? layout.height;
+                const gap = layout.height - viewportHeight * scale;
+                const viewportMatchesLayout = Math.abs(viewportWidth * scale - layout.width) <= 1;
+                if (viewportMatchesLayout) {
+                    // Ignore small toolbar shifts when opening and wait for the full view when closing.
+                    keyboardOccludesGame = (editing || keyboardOccludesGame)
+                        && gap - restingGap > (keyboardOccludesGame ? 1 : 48);
+                }
+
+                // Hold the entire canvas geometry through input and its visual viewport transitions.
+                const useLayout = editing || keyboardOccludesGame || !viewportMatchesLayout;
+                if (!widthChanged && useLayout) return;
+
+                // On rotation, fit the full layout even if the visual viewport is still reduced or stale.
+                const pixelRatio = window.devicePixelRatio * (useLayout ? 1 : scale);
+                const width = Math.floor((useLayout ? layout.width : viewportWidth) * pixelRatio);
+                const height = Math.floor((useLayout ? layout.height : viewportHeight) * pixelRatio);
+                if (width <= 0 || height <= 0) return;
+
+                fittedLayoutWidth = layout.width;
+                if (!useLayout) restingGap = gap;
+                game.style.left = `${useLayout ? window.scrollX : (viewport?.pageLeft ?? window.scrollX)}px`;
+                game.style.top = `${useLayout ? window.scrollY : (viewport?.pageTop ?? window.scrollY)}px`;
+                game.style.width = `${width / pixelRatio}px`;
+                game.style.height = `${height / pixelRatio}px`;
+                if (canvas.width !== width) canvas.width = width;
+                if (canvas.height !== height) canvas.height = height;
+            }
+
+            function scheduleFit() {
+                if (pendingFit === null) pendingFit = requestAnimationFrame(fitCanvas);
+            }
+
+            window.addEventListener('resize', scheduleFit);
+            window.addEventListener('scroll', scheduleFit);
+            window.addEventListener('pageshow', scheduleFit);
+            window.screen.orientation?.addEventListener('change', scheduleFit);
+            viewport?.addEventListener('resize', scheduleFit);
+            viewport?.addEventListener('scroll', scheduleFit);
+            viewport?.addEventListener('scrollend', scheduleFit);
+            game.addEventListener('focusout', scheduleFit);
+            new ResizeObserver(scheduleFit).observe(document.documentElement);
+            fitCanvas();
         }
 
-        function scheduleFit() {
-            if (pendingFit === null) pendingFit = requestAnimationFrame(fitCanvas);
+        if (mobileWeb) {
+            document.documentElement.classList.add('mobile-web');
+            installTextEntry();
+        } else {
+            installDesktopLayout();
         }
-
-        window.addEventListener('resize', scheduleFit);
-        window.addEventListener('scroll', scheduleFit);
-        window.addEventListener('pageshow', scheduleFit);
-        window.screen.orientation?.addEventListener('change', scheduleFit);
-        viewport?.addEventListener('resize', scheduleFit);
-        viewport?.addEventListener('scroll', scheduleFit);
-        viewport?.addEventListener('scrollend', scheduleFit);
-        game.addEventListener('focusout', scheduleFit);
-        new ResizeObserver(scheduleFit).observe(document.documentElement);
-        fitCanvas();
 
         function showStatus(message) {
             statusText.hidden = false;
@@ -180,7 +271,10 @@
                 showStatus('Loading Mythrilore…');
                 canvas.inert = false;
                 try {
-                    await new Engine({ ...config, canvasResizePolicy: 0 }).startGame({
+                    const engineConfig = mobileWeb
+                        ? { ...config, experimentalVK: false }
+                        : { ...config, canvasResizePolicy: 0 };
+                    await new Engine(engineConfig).startGame({
                         onProgress(current, total) {
                             if (total > 0) {
                                 progress.max = total;
@@ -189,7 +283,7 @@
                         },
                     });
                     welcome.hidden = true;
-                    canvas.focus({ preventScroll: true });
+                    if (!mobileWeb) canvas.focus({ preventScroll: true });
                 } catch (error) {
                     console.error(error);
                     canvas.inert = true;
