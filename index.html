@@ -34,7 +34,12 @@
             overflow: hidden;
             isolation: isolate;
         }
-        #canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+        #canvas {
+            position: absolute;
+            display: block;
+            image-rendering: pixelated;
+            touch-action: none;
+        }
         #canvas:focus { outline: none; }
         /* Keep Godot's keyboard fields focusable without making Safari pan or zoom to them. */
         #game > :is(input, textarea, .ime) {
@@ -123,11 +128,21 @@
                 frame.style.width = `${viewport.width}px`;
                 frame.style.height = `${viewport.height}px`;
             }
-            // Give Godot the backing size of the safe, visible area in device pixels.
+            // Align the displayed rectangle and backing buffer to the same device pixels.
             const rect = game.getBoundingClientRect();
-            const width = Math.round(rect.width * window.devicePixelRatio);
-            const height = Math.round(rect.height * window.devicePixelRatio);
-            if (!width || !height) return;
+            const pixelRatio = window.devicePixelRatio * (viewport?.scale ?? 1);
+            const x = rect.left - (viewport?.offsetLeft ?? 0);
+            const y = rect.top - (viewport?.offsetTop ?? 0);
+            const left = Math.ceil(x * pixelRatio);
+            const top = Math.ceil(y * pixelRatio);
+            const width = Math.floor((x + rect.width) * pixelRatio) - left;
+            const height = Math.floor((y + rect.height) * pixelRatio) - top;
+            if (width <= 0 || height <= 0) return;
+
+            canvas.style.left = `${left / pixelRatio - x}px`;
+            canvas.style.top = `${top / pixelRatio - y}px`;
+            canvas.style.width = `${width / pixelRatio}px`;
+            canvas.style.height = `${height / pixelRatio}px`;
             if (canvas.width !== width) canvas.width = width;
             if (canvas.height !== height) canvas.height = height;
         }
