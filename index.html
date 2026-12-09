@@ -14,29 +14,23 @@
         }
         :root { color-scheme: dark; }
         body {
-            position: fixed;
-            inset: 0;
             margin: 0;
             color: #f5eacf;
             font: 1rem/1.5 system-ui, sans-serif;
         }
-        #frame {
-            position: fixed;
-            inset: 0;
-            height: 100dvh;
-            overflow: clip;
-        }
-        #frame:has(#welcome[hidden]) { touch-action: none; }
         #game {
-            position: relative;
+            position: absolute;
+            inset: 0 auto auto 0;
             width: 100%;
             height: 100%;
             overflow: clip;
             isolation: isolate;
         }
+        #game:has(#welcome[hidden]) { touch-action: none; }
         #canvas {
-            position: absolute;
             display: block;
+            width: 100%;
+            height: 100%;
             image-rendering: pixelated;
             touch-action: none;
         }
@@ -92,22 +86,20 @@
     </style>
 </head>
 <body>
-    <div id="frame">
-        <div id="game">
-            <canvas id="canvas" tabindex="0" aria-label="Mythrilore game" inert>
-                Your browser needs canvas support to play Mythrilore.
-            </canvas>
-            <main id="welcome">
-                <section class="card" aria-labelledby="title">
-                    <h1 id="title">Mythrilore</h1>
-                    <p>A shared online world to explore.</p>
-                    <button id="play" type="button" hidden>Play Mythrilore</button>
-                    <progress id="progress" aria-label="Game loading progress" hidden></progress>
-                    <p id="status" role="status" hidden></p>
-                    <noscript>Enable JavaScript to play Mythrilore.</noscript>
-                </section>
-            </main>
-        </div>
+    <div id="game">
+        <canvas id="canvas" tabindex="0" aria-label="Mythrilore game" inert>
+            Your browser needs canvas support to play Mythrilore.
+        </canvas>
+        <main id="welcome">
+            <section class="card" aria-labelledby="title">
+                <h1 id="title">Mythrilore</h1>
+                <p>A shared online world to explore.</p>
+                <button id="play" type="button" hidden>Play Mythrilore</button>
+                <progress id="progress" aria-label="Game loading progress" hidden></progress>
+                <p id="status" role="status" hidden></p>
+                <noscript>Enable JavaScript to play Mythrilore.</noscript>
+            </section>
+        </main>
     </div>
     <script src="index.js"></script>
     <script>
@@ -118,27 +110,37 @@
         const play = document.getElementById('play');
         const progress = document.getElementById('progress');
         const statusText = document.getElementById('status');
+        const viewport = window.visualViewport;
+        let pendingFit = null;
 
         function fitCanvas() {
-            // Align the displayed rectangle and backing buffer to the same device pixels.
-            const rect = game.getBoundingClientRect();
-            const pixelRatio = window.devicePixelRatio;
-            const left = Math.ceil(rect.left * pixelRatio);
-            const top = Math.ceil(rect.top * pixelRatio);
-            const width = Math.floor(rect.right * pixelRatio) - left;
-            const height = Math.floor(rect.bottom * pixelRatio) - top;
+            pendingFit = null;
+            const pixelRatio = window.devicePixelRatio * (viewport?.scale ?? 1);
+            const width = Math.floor((viewport?.width ?? window.innerWidth) * pixelRatio);
+            const height = Math.floor((viewport?.height ?? window.innerHeight) * pixelRatio);
             if (width <= 0 || height <= 0) return;
 
-            canvas.style.left = `${left / pixelRatio - rect.left}px`;
-            canvas.style.top = `${top / pixelRatio - rect.top}px`;
-            canvas.style.width = `${width / pixelRatio}px`;
-            canvas.style.height = `${height / pixelRatio}px`;
+            // The visual viewport origin is in document coordinates. Size the CSS box
+            // from the same device pixels as the backing buffer.
+            game.style.left = `${viewport?.pageLeft ?? window.scrollX}px`;
+            game.style.top = `${viewport?.pageTop ?? window.scrollY}px`;
+            game.style.width = `${width / pixelRatio}px`;
+            game.style.height = `${height / pixelRatio}px`;
             if (canvas.width !== width) canvas.width = width;
             if (canvas.height !== height) canvas.height = height;
         }
 
-        window.addEventListener('resize', fitCanvas);
-        new ResizeObserver(fitCanvas).observe(game);
+        function scheduleFit() {
+            if (pendingFit === null) pendingFit = requestAnimationFrame(fitCanvas);
+        }
+
+        window.addEventListener('resize', scheduleFit);
+        window.addEventListener('scroll', scheduleFit);
+        window.addEventListener('pageshow', scheduleFit);
+        window.screen.orientation?.addEventListener('change', scheduleFit);
+        viewport?.addEventListener('resize', scheduleFit);
+        viewport?.addEventListener('scroll', scheduleFit);
+        viewport?.addEventListener('scrollend', scheduleFit);
         fitCanvas();
 
         function showStatus(message) {
