@@ -218,6 +218,48 @@
             };
         }
 
+        function installMobileLayout() {
+            const root = document.documentElement;
+            let fittedWidth = 0;
+            let fittedOrientation;
+
+            function fitCanvas() {
+                // The root uses 100dvh, independently of Safari's keyboard-reduced innerHeight.
+                const bounds = root.getBoundingClientRect();
+                const width = Math.round(bounds.width);
+                const height = Math.round(bounds.height);
+                if (width <= 0 || height <= 0) return;
+
+                const orientation = screen.orientation?.angle ?? window.orientation;
+                const rotated = width !== fittedWidth && orientation !== fittedOrientation;
+                const editing = document.activeElement?.matches('.mobile-text-field input');
+                const fullWindow = window.innerWidth === width && window.innerHeight === height;
+                // A blur can precede the end of the keyboard animation. Wait for full dimensions.
+                if (fittedWidth && !rotated && (editing || !fullWindow)) return;
+
+                const ratio = window.devicePixelRatio || 1;
+                const pixelWidth = Math.floor(width * ratio);
+                const pixelHeight = Math.floor(height * ratio);
+                const cssWidth = `${Math.floor(pixelWidth / ratio)}px`;
+                const cssHeight = `${Math.floor(pixelHeight / ratio)}px`;
+                if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+                if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
+                if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+                if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+                fittedWidth = width;
+                fittedOrientation = orientation;
+            }
+
+            new ResizeObserver(fitCanvas).observe(root);
+            window.addEventListener('resize', fitCanvas);
+            if (screen.orientation) screen.orientation.addEventListener('change', fitCanvas);
+            else window.addEventListener('orientationchange', fitCanvas);
+            document.addEventListener('focusout', event => {
+                if (event.target.matches('.mobile-text-field input')) requestAnimationFrame(fitCanvas);
+            });
+            fitCanvas();
+        }
+
         function installDesktopLayout() {
             const viewport = window.visualViewport;
             let pendingFit = null;
@@ -281,6 +323,7 @@
 
         if (mobileWeb) {
             document.documentElement.classList.add('mobile-web');
+            installMobileLayout();
             installTextEntry();
         } else {
             installDesktopLayout();
@@ -304,7 +347,7 @@
                 canvas.inert = false;
                 try {
                     const engineConfig = mobileWeb
-                        ? { ...config, experimentalVK: false }
+                        ? { ...config, canvasResizePolicy: 0, experimentalVK: false }
                         : { ...config, canvasResizePolicy: 0 };
                     await new Engine(engineConfig).startGame({
                         onProgress(current, total) {
