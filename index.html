@@ -121,6 +121,17 @@
             pointer-events: none;
             user-select: none;
         }
+        #viewport-trace-toggle {
+            position: fixed;
+            right: max(6px, env(safe-area-inset-right));
+            bottom: max(6px, env(safe-area-inset-bottom));
+            z-index: 2147483647;
+            min-height: 28px;
+            padding: 4px 7px;
+            background: #182922e8;
+            color: #f5f8ec;
+            font: 11px/1.2 system-ui, sans-serif;
+        }
         #viewport-trace [data-trace-rows] > div { break-inside: avoid; }
         @media (orientation: landscape) {
             #viewport-trace [data-trace-rows].many { columns: 2; column-gap: 8px; }
@@ -322,14 +333,26 @@
             const visual = window.visualViewport;
             const overlay = document.createElement('div');
             overlay.id = 'viewport-trace';
-            overlay.setAttribute('aria-hidden', 'true');
+            overlay.hidden = true;
             const legend = document.createElement('div');
             legend.textContent = 'W window · B backing · C canvas CSS · V visual · D DPR · I input · @ x,y · ms from focus';
             const baseline = document.createElement('div');
             const rows = document.createElement('div');
             rows.dataset.traceRows = '';
             overlay.append(legend, baseline, rows);
-            document.body.append(overlay);
+            const toggle = document.createElement('button');
+            toggle.id = 'viewport-trace-toggle';
+            toggle.type = 'button';
+            toggle.textContent = 'Show Diagnostics';
+            toggle.setAttribute('aria-controls', overlay.id);
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.addEventListener('click', () => {
+                const show = overlay.hidden;
+                overlay.hidden = !show;
+                toggle.textContent = show ? 'Hide' : 'Show Diagnostics';
+                toggle.setAttribute('aria-expanded', String(show));
+            });
+            document.body.append(overlay, toggle);
 
             const number = value => Math.round(value * 100) / 100;
             const size = (width, height) => `${number(width)}x${number(height)}`;
