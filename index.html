@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
     <meta name="theme-color" content="#14231e">
     <meta name="description" content="Play Mythrilore, a shared online world, in your browser.">
     <title>Mythrilore</title>
@@ -23,6 +23,7 @@
         #frame {
             position: fixed;
             inset: 0;
+            height: 100dvh;
             overflow: clip;
             box-sizing: border-box;
             padding: env(safe-area-inset-top) env(safe-area-inset-right)
@@ -128,14 +129,26 @@
         const progress = document.getElementById('progress');
         const statusText = document.getElementById('status');
         const viewport = window.visualViewport;
+        const virtualKeyboardFields = '#game > :is(input, textarea)';
+        const keyboardFields = `${virtualKeyboardFields}, #game > .ime`;
+        let layoutWidth = 0;
+        let keyboardOccludesGame = false;
 
         function fitCanvas() {
-            if (viewport) {
-                frame.style.left = `${viewport.offsetLeft}px`;
-                frame.style.top = `${viewport.offsetTop}px`;
-                frame.style.width = `${viewport.width}px`;
-                frame.style.height = `${viewport.height}px`;
+            const field = document.activeElement;
+            const editing = field.matches(virtualKeyboardFields);
+            const widthChanged = frame.clientWidth !== layoutWidth;
+            // Browser chrome can shift slightly without opening the keyboard.
+            const occluded = viewport && (editing || keyboardOccludesGame)
+                && frame.clientHeight - viewport.height * viewport.scale > 48;
+            if (keyboardOccludesGame && !occluded && editing && !widthChanged) {
+                // Some native dismissal actions leave the browser field focused.
+                field.blur();
             }
+            keyboardOccludesGame = occluded;
+            if (!widthChanged && (editing || occluded)) return;
+            layoutWidth = frame.clientWidth;
+
             // Align the displayed rectangle and backing buffer to the same device pixels.
             const rect = game.getBoundingClientRect();
             const pixelRatio = window.devicePixelRatio * (viewport?.scale ?? 1);
@@ -157,17 +170,25 @@
 
         window.addEventListener('resize', fitCanvas);
         viewport?.addEventListener('resize', fitCanvas);
-        viewport?.addEventListener('scroll', fitCanvas);
         new ResizeObserver(fitCanvas).observe(game);
         fitCanvas();
 
-        const keyboardFields = '#game > :is(input, textarea, .ime)';
+        game.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' || !event.target.matches(virtualKeyboardFields)) return;
+            // Godot normally forwards this Enter to the active LineEdit as a submission.
+            event.stopPropagation();
+            if (event.isComposing) return;
+            event.preventDefault();
+            event.target.blur();
+        }, true);
+
         game.addEventListener('focusout', (event) => {
             if (!event.target.matches(keyboardFields)) return;
             // A tap on another game field can reopen the browser input in the same frame.
             requestAnimationFrame(() => {
                 if (!document.activeElement.matches(keyboardFields)) {
                     window.mythriloreKeyboardDismissed?.();
+                    fitCanvas();
                 }
             });
         });
