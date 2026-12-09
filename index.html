@@ -23,15 +23,17 @@
         #frame {
             position: fixed;
             inset: 0;
+            overflow: clip;
             box-sizing: border-box;
             padding: env(safe-area-inset-top) env(safe-area-inset-right)
                      env(safe-area-inset-bottom) env(safe-area-inset-left);
         }
+        #frame:has(#welcome[hidden]) { touch-action: none; }
         #game {
             position: relative;
             width: 100%;
             height: 100%;
-            overflow: hidden;
+            overflow: clip;
             isolation: isolate;
         }
         #canvas {
@@ -89,6 +91,12 @@
         button:focus-visible { outline: 2px solid #fff3d7; outline-offset: 4px; }
         progress { width: min(100%, 16rem); accent-color: #ebce8d; }
         #status { margin-bottom: 0; }
+        @media (max-height: 360px) and (orientation: landscape) {
+            #welcome { padding: .5rem; }
+            .card { padding: .75rem 1rem; }
+            h1 { font-size: clamp(1.75rem, 14vh, 2.5rem); }
+            p { margin: .25rem 0 .5rem; }
+        }
     </style>
 </head>
 <body>
@@ -111,7 +119,7 @@
     </div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":87252,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":87796,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
         const frame = document.getElementById('frame');
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
@@ -150,7 +158,19 @@
         window.addEventListener('resize', fitCanvas);
         viewport?.addEventListener('resize', fitCanvas);
         viewport?.addEventListener('scroll', fitCanvas);
+        new ResizeObserver(fitCanvas).observe(game);
         fitCanvas();
+
+        const keyboardFields = '#game > :is(input, textarea, .ime)';
+        game.addEventListener('focusout', (event) => {
+            if (!event.target.matches(keyboardFields)) return;
+            // A tap on another game field can reopen the browser input in the same frame.
+            requestAnimationFrame(() => {
+                if (!document.activeElement.matches(keyboardFields)) {
+                    window.mythriloreKeyboardDismissed?.();
+                }
+            });
+        });
 
         function showStatus(message) {
             statusText.hidden = false;
