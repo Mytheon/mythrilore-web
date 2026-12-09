@@ -2,23 +2,52 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#14231e">
     <meta name="description" content="Play Mythrilore, a shared online world, in your browser.">
     <title>Mythrilore</title>
     <style>
+        html, body {
+            overflow: hidden;
+            overscroll-behavior: none;
+            background: #14231e;
+        }
         :root { color-scheme: dark; }
         body {
+            position: fixed;
+            inset: 0;
             margin: 0;
-            overflow: hidden;
-            background: #14231e;
             color: #f5eacf;
             font: 1rem/1.5 system-ui, sans-serif;
         }
-        #canvas { display: block; touch-action: none; }
-        #canvas:focus { outline: none; }
-        #welcome {
+        #frame {
             position: fixed;
+            inset: 0;
+            box-sizing: border-box;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right)
+                     env(safe-area-inset-bottom) env(safe-area-inset-left);
+        }
+        #game {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            isolation: isolate;
+        }
+        #canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+        #canvas:focus { outline: none; }
+        /* Keep Godot's keyboard fields focusable without making Safari pan or zoom to them. */
+        #game > :is(input, textarea, .ime) {
+            position: absolute !important;
+            inset: 0 auto auto 0 !important;
+            width: 1px !important;
+            height: 1px !important;
+            font-size: 16px !important;
+            opacity: 0;
+            pointer-events: none;
+        }
+        #welcome {
+            position: absolute;
             inset: 0;
             box-sizing: border-box;
             display: grid;
@@ -58,27 +87,55 @@
     </style>
 </head>
 <body>
-    <canvas id="canvas" tabindex="0" aria-label="Mythrilore game" inert>
-        Your browser needs canvas support to play Mythrilore.
-    </canvas>
-    <main id="welcome">
-        <section class="card" aria-labelledby="title">
-            <h1 id="title">Mythrilore</h1>
-            <p>A shared online world to explore.</p>
-            <button id="play" type="button" hidden>Play Mythrilore</button>
-            <progress id="progress" aria-label="Game loading progress" hidden></progress>
-            <p id="status" role="status" hidden></p>
-            <noscript>Enable JavaScript to play Mythrilore.</noscript>
-        </section>
-    </main>
+    <div id="frame">
+        <div id="game">
+            <canvas id="canvas" tabindex="0" aria-label="Mythrilore game" inert>
+                Your browser needs canvas support to play Mythrilore.
+            </canvas>
+            <main id="welcome">
+                <section class="card" aria-labelledby="title">
+                    <h1 id="title">Mythrilore</h1>
+                    <p>A shared online world to explore.</p>
+                    <button id="play" type="button" hidden>Play Mythrilore</button>
+                    <progress id="progress" aria-label="Game loading progress" hidden></progress>
+                    <p id="status" role="status" hidden></p>
+                    <noscript>Enable JavaScript to play Mythrilore.</noscript>
+                </section>
+            </main>
+        </div>
+    </div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":86004,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":87876,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const frame = document.getElementById('frame');
+        const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
         const play = document.getElementById('play');
         const progress = document.getElementById('progress');
         const statusText = document.getElementById('status');
+        const viewport = window.visualViewport;
+
+        function fitCanvas() {
+            if (viewport) {
+                frame.style.left = `${viewport.offsetLeft}px`;
+                frame.style.top = `${viewport.offsetTop}px`;
+                frame.style.width = `${viewport.width}px`;
+                frame.style.height = `${viewport.height}px`;
+            }
+            // Give Godot the backing size of the safe, visible area in device pixels.
+            const rect = game.getBoundingClientRect();
+            const width = Math.round(rect.width * window.devicePixelRatio);
+            const height = Math.round(rect.height * window.devicePixelRatio);
+            if (!width || !height) return;
+            if (canvas.width !== width) canvas.width = width;
+            if (canvas.height !== height) canvas.height = height;
+        }
+
+        window.addEventListener('resize', fitCanvas);
+        viewport?.addEventListener('resize', fitCanvas);
+        viewport?.addEventListener('scroll', fitCanvas);
+        fitCanvas();
 
         function showStatus(message) {
             statusText.hidden = false;
@@ -97,7 +154,7 @@
                 showStatus('Loading Mythrilore…');
                 canvas.inert = false;
                 try {
-                    await new Engine(config).startGame({
+                    await new Engine({ ...config, canvasResizePolicy: 0 }).startGame({
                         onProgress(current, total) {
                             if (total > 0) {
                                 progress.max = total;
@@ -106,7 +163,7 @@
                         },
                     });
                     welcome.hidden = true;
-                    canvas.focus();
+                    canvas.focus({ preventScroll: true });
                 } catch (error) {
                     console.error(error);
                     canvas.inert = true;
