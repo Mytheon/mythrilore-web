@@ -106,19 +106,42 @@
         const statusText = document.getElementById('status');
         const viewport = window.visualViewport;
         let pendingFit = null;
+        let fittedLayoutWidth = null;
+        let restingGap = 0;
+        let keyboardOccludesGame = false;
 
         function fitCanvas() {
             pendingFit = null;
-            // Size against the full layout, which tracks browser chrome and rotation.
             const layout = document.documentElement.getBoundingClientRect();
-            const pixelRatio = window.devicePixelRatio;
-            const width = Math.floor(layout.width * pixelRatio);
-            const height = Math.floor(layout.height * pixelRatio);
+            const widthChanged = fittedLayoutWidth !== layout.width;
+            const field = document.activeElement;
+            const editing = field?.matches('#game > :is(input, textarea)')
+                || (navigator.maxTouchPoints > 0 && field?.matches('#game > .ime[contenteditable="true"]'));
+            const scale = viewport?.scale ?? 1;
+            const viewportWidth = viewport?.width ?? layout.width;
+            const viewportHeight = viewport?.height ?? layout.height;
+            const gap = layout.height - viewportHeight * scale;
+            const viewportMatchesLayout = Math.abs(viewportWidth * scale - layout.width) <= 1;
+            if (viewportMatchesLayout) {
+                // Ignore small toolbar shifts when opening and wait for the full view when closing.
+                keyboardOccludesGame = (editing || keyboardOccludesGame)
+                    && gap - restingGap > (keyboardOccludesGame ? 1 : 48);
+            }
+
+            // Hold the entire canvas geometry through input and its visual viewport transitions.
+            const useLayout = editing || keyboardOccludesGame || !viewportMatchesLayout;
+            if (!widthChanged && useLayout) return;
+
+            // On rotation, fit the full layout even if the visual viewport is still reduced or stale.
+            const pixelRatio = window.devicePixelRatio * (useLayout ? 1 : scale);
+            const width = Math.floor((useLayout ? layout.width : viewportWidth) * pixelRatio);
+            const height = Math.floor((useLayout ? layout.height : viewportHeight) * pixelRatio);
             if (width <= 0 || height <= 0) return;
 
-            // Track the visible origin separately from the CSS and backing sizes.
-            game.style.left = `${viewport?.pageLeft ?? window.scrollX}px`;
-            game.style.top = `${viewport?.pageTop ?? window.scrollY}px`;
+            fittedLayoutWidth = layout.width;
+            if (!useLayout) restingGap = gap;
+            game.style.left = `${useLayout ? window.scrollX : (viewport?.pageLeft ?? window.scrollX)}px`;
+            game.style.top = `${useLayout ? window.scrollY : (viewport?.pageTop ?? window.scrollY)}px`;
             game.style.width = `${width / pixelRatio}px`;
             game.style.height = `${height / pixelRatio}px`;
             if (canvas.width !== width) canvas.width = width;
@@ -136,6 +159,7 @@
         viewport?.addEventListener('resize', scheduleFit);
         viewport?.addEventListener('scroll', scheduleFit);
         viewport?.addEventListener('scrollend', scheduleFit);
+        game.addEventListener('focusout', scheduleFit);
         new ResizeObserver(scheduleFit).observe(document.documentElement);
         fitCanvas();
 
