@@ -12,7 +12,11 @@
             overscroll-behavior: none;
             background: #14231e;
         }
-        :root { color-scheme: dark; }
+        :root {
+            height: 100%;
+            height: 100dvh;
+            color-scheme: dark;
+        }
         body {
             margin: 0;
             color: #f5eacf;
@@ -105,13 +109,14 @@
 
         function fitCanvas() {
             pendingFit = null;
-            const pixelRatio = window.devicePixelRatio * (viewport?.scale ?? 1);
-            const width = Math.floor((viewport?.width ?? window.innerWidth) * pixelRatio);
-            const height = Math.floor((viewport?.height ?? window.innerHeight) * pixelRatio);
+            // Size against the full layout, which tracks browser chrome and rotation.
+            const layout = document.documentElement.getBoundingClientRect();
+            const pixelRatio = window.devicePixelRatio;
+            const width = Math.floor(layout.width * pixelRatio);
+            const height = Math.floor(layout.height * pixelRatio);
             if (width <= 0 || height <= 0) return;
 
-            // The visual viewport origin is in document coordinates. Size the CSS box
-            // from the same device pixels as the backing buffer.
+            // Track the visible origin separately from the CSS and backing sizes.
             game.style.left = `${viewport?.pageLeft ?? window.scrollX}px`;
             game.style.top = `${viewport?.pageTop ?? window.scrollY}px`;
             game.style.width = `${width / pixelRatio}px`;
@@ -131,6 +136,7 @@
         viewport?.addEventListener('resize', scheduleFit);
         viewport?.addEventListener('scroll', scheduleFit);
         viewport?.addEventListener('scrollend', scheduleFit);
+        new ResizeObserver(scheduleFit).observe(document.documentElement);
         fitCanvas();
 
         function showStatus(message) {
