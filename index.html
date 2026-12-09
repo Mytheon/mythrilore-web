@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#14231e">
+    <meta name="description" content="Play Mythrilore, a shared online world, in your browser.">
+    <title>Mythrilore</title>
+    <style>
+        :root { color-scheme: dark; }
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #14231e;
+            color: #f5eacf;
+            font: 1rem/1.5 system-ui, sans-serif;
+        }
+        #canvas { display: block; touch-action: none; }
+        #canvas:focus { outline: none; }
+        #welcome {
+            position: fixed;
+            inset: 0;
+            box-sizing: border-box;
+            display: grid;
+            overflow: auto;
+            padding: 1.25rem;
+            background: radial-gradient(ellipse at 50% 20%, #304b3b, #14231e 72%);
+        }
+        #welcome[hidden] { display: none; }
+        .card {
+            box-sizing: border-box;
+            width: min(100%, 36rem);
+            margin: auto;
+            padding: clamp(1.5rem, 6vw, 3.5rem);
+            text-align: center;
+            border: 1px solid #8d784e;
+            background: #182922;
+        }
+        h1 {
+            margin: 0;
+            font: 400 clamp(2.4rem, 10vw, 5rem)/1 Georgia, serif;
+        }
+        p { margin: 1rem 0 1.5rem; }
+        button {
+            min-height: 44px;
+            padding: .65rem 1.75rem;
+            border: 0;
+            border-radius: .25rem;
+            background: #ebce8d;
+            color: #17251f;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        button:focus-visible { outline: 2px solid #fff3d7; outline-offset: 4px; }
+        progress { width: min(100%, 16rem); accent-color: #ebce8d; }
+        #status { margin-bottom: 0; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" tabindex="0" aria-label="Mythrilore game" inert>
+        Your browser needs canvas support to play Mythrilore.
+    </canvas>
+    <main id="welcome">
+        <section class="card" aria-labelledby="title">
+            <h1 id="title">Mythrilore</h1>
+            <p>A shared online world to explore.</p>
+            <button id="play" type="button" hidden>Play Mythrilore</button>
+            <progress id="progress" aria-label="Game loading progress" hidden></progress>
+            <p id="status" role="status" hidden></p>
+            <noscript>Enable JavaScript to play Mythrilore.</noscript>
+        </section>
+    </main>
+    <script src="index.js"></script>
+    <script>
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":86004,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const canvas = document.getElementById('canvas');
+        const welcome = document.getElementById('welcome');
+        const play = document.getElementById('play');
+        const progress = document.getElementById('progress');
+        const statusText = document.getElementById('status');
+
+        function showStatus(message) {
+            statusText.hidden = false;
+            statusText.textContent = message;
+        }
+
+        if (typeof Engine === 'undefined') {
+            showStatus('The game could not load. Reload this page to try again.');
+        } else if (Engine.getMissingFeatures({ threads: false }).length) {
+            showStatus('Your browser needs WebGL 2 and WebAssembly to play Mythrilore.');
+        } else {
+            play.hidden = false;
+            play.addEventListener('click', async () => {
+                play.hidden = true;
+                progress.hidden = false;
+                showStatus('Loading Mythrilore…');
+                canvas.inert = false;
+                try {
+                    await new Engine(config).startGame({
+                        onProgress(current, total) {
+                            if (total > 0) {
+                                progress.max = total;
+                                progress.value = current;
+                            }
+                        },
+                    });
+                    welcome.hidden = true;
+                    canvas.focus();
+                } catch (error) {
+                    console.error(error);
+                    canvas.inert = true;
+                    progress.hidden = true;
+                    showStatus('The game could not start. Reload this page to try again.');
+                }
+            });
+        }
+    </script>
+</body>
+</html>
+
