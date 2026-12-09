@@ -47,14 +47,12 @@
         }
         .mobile-web #canvas { width: auto; height: auto; }
         .mobile-web #welcome { position: fixed; }
-        #text-entry {
+        .mobile-text-field {
             position: absolute;
-            inset: 0;
             z-index: 1;
-            pointer-events: none;
+            margin: 0;
         }
-        #text-entry form { position: absolute; margin: 0; }
-        #text-entry input {
+        .mobile-text-field input {
             appearance: none;
             box-sizing: border-box;
             display: block;
@@ -67,10 +65,9 @@
             color: #e0e0e0;
             background: transparent;
             font: 16px system-ui, sans-serif;
-            pointer-events: auto;
         }
-        #text-entry input::placeholder, #text-entry input:disabled { color: #aaa; }
-        #text-entry input:focus { outline: 1px solid #aaa; outline-offset: -1px; }
+        .mobile-text-field input::placeholder, .mobile-text-field input:disabled { color: #aaa; }
+        .mobile-text-field input:focus { outline: 1px solid #aaa; outline-offset: -1px; }
         #welcome {
             position: absolute;
             inset: 0;
@@ -127,7 +124,6 @@
             </section>
         </main>
     </div>
-    <div id="text-entry" hidden></div>
     <script src="index.js"></script>
     <script>
         const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":90608,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
@@ -140,13 +136,11 @@
         const mobileWeb = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
 
         function installTextEntry() {
-            const layer = document.getElementById('text-entry');
-            layer.hidden = false;
-
             window.mythriloreTextEntry = {
                 bindField(label, secret, maxLength, onInput) {
                     const form = document.createElement('form');
                     const input = document.createElement('input');
+                    form.className = 'mobile-text-field';
                     form.hidden = true;
                     form.autocomplete = 'off';
                     input.type = secret ? 'password' : 'text';
@@ -164,7 +158,8 @@
                     });
 
                     form.append(input);
-                    layer.append(form);
+                    // Only the textbox covers the canvas. Its ancestors use native hit testing.
+                    document.body.append(form);
 
                     return {
                         setLayout(x, y, width, height, fontSize, editable) {
@@ -172,11 +167,10 @@
                             input.disabled = !editable;
                             if (form.hidden) return;
                             const bounds = canvas.getBoundingClientRect();
-                            const origin = layer.getBoundingClientRect();
                             const scaleX = bounds.width / canvas.width;
                             const scaleY = bounds.height / canvas.height;
-                            form.style.left = `${bounds.left - origin.left + x * scaleX}px`;
-                            form.style.top = `${bounds.top - origin.top + y * scaleY}px`;
+                            form.style.left = `${window.scrollX + bounds.left + x * scaleX}px`;
+                            form.style.top = `${window.scrollY + bounds.top + y * scaleY}px`;
                             form.style.width = `${width * scaleX}px`;
                             form.style.height = `${height * scaleY}px`;
                             input.style.fontSize = `${Math.max(16, fontSize * scaleY)}px`;
