@@ -40,7 +40,7 @@
         }
         #canvas:focus { outline: none; }
         .mobile-web #game {
-            position: static;
+            position: fixed;
             width: auto;
             height: auto;
             overflow: visible;
@@ -126,7 +126,7 @@
     </div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":243784,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":292632,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
@@ -136,14 +136,27 @@
         const mobileWeb = navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches;
 
         function installTextEntry() {
+            const fields = new Set();
+            let lastFocused;
             window.mythriloreTextEntry = {
-                bindField(label, secret, maxLength, onInput) {
+                inputLift(top, bottom) {
+                    const viewport = window.visualViewport;
+                    if (!viewport) return 0;
+                    const bounds = canvas.getBoundingClientRect();
+                    if (!bounds.height) return 0;
+                    const scale = bounds.height / canvas.height;
+                    const visibleTop = (viewport.offsetTop - bounds.top + 4) / scale;
+                    const visibleBottom = (viewport.offsetTop + viewport.height - bounds.top - 4) / scale;
+                    return Math.min(Math.max(0, bottom - visibleBottom), Math.max(0, top - visibleTop));
+                },
+                bindField(label, secret, numeric, maxLength, onEvent) {
                     const form = document.createElement('form');
                     const input = document.createElement('input');
                     form.className = 'mobile-text-field';
                     form.hidden = true;
                     form.autocomplete = 'off';
                     input.type = secret ? 'password' : 'text';
+                    if (numeric) input.inputMode = 'numeric';
                     input.autocomplete = 'off';
                     input.autocapitalize = 'off';
                     input.spellcheck = false;
@@ -151,49 +164,72 @@
                     input.setAttribute('aria-label', label);
                     if (maxLength > 0) input.maxLength = maxLength;
 
-                    input.addEventListener('input', () => onInput(input.value, false));
+                    input.addEventListener('input', () => onEvent('input', input.value));
+                    input.addEventListener('focus', () => {
+                        lastFocused = input;
+                        onEvent('focus');
+                    });
+                    input.addEventListener('blur', () => onEvent('blur'));
                     form.addEventListener('submit', event => {
                         event.preventDefault();
-                        onInput(input.value, true);
+                        onEvent('submit', input.value);
                     });
 
                     form.append(input);
                     // Only the textbox covers the canvas. Its ancestors use native hit testing.
                     document.body.append(form);
 
+                    let layout;
+                    function placeField() {
+                        if (!layout || form.hidden) return;
+                        const [x, y, width, height, fontSize] = layout;
+                        const bounds = canvas.getBoundingClientRect();
+                        const scaleX = bounds.width / canvas.width;
+                        const scaleY = bounds.height / canvas.height;
+                        form.style.left = `${window.scrollX + bounds.left + x * scaleX}px`;
+                        form.style.top = `${window.scrollY + bounds.top + y * scaleY}px`;
+                        form.style.width = `${width * scaleX}px`;
+                        form.style.height = `${height * scaleY}px`;
+                        input.style.fontSize = `${Math.max(16, fontSize * scaleY)}px`;
+                    }
+                    fields.add(placeField);
+
                     return {
                         setLayout(x, y, width, height, fontSize, editable) {
+                            layout = [x, y, width, height, fontSize];
                             form.hidden = width <= 0 || height <= 0;
                             input.disabled = !editable;
-                            if (form.hidden) return;
-                            const bounds = canvas.getBoundingClientRect();
-                            const scaleX = bounds.width / canvas.width;
-                            const scaleY = bounds.height / canvas.height;
-                            form.style.left = `${window.scrollX + bounds.left + x * scaleX}px`;
-                            form.style.top = `${window.scrollY + bounds.top + y * scaleY}px`;
-                            form.style.width = `${width * scaleX}px`;
-                            form.style.height = `${height * scaleY}px`;
-                            input.style.fontSize = `${Math.max(16, fontSize * scaleY)}px`;
+                            if (form.hidden && lastFocused === input) lastFocused = undefined;
+                            placeField();
                         },
                         setValue(value) {
                             if (input.value !== value) input.value = value;
                         },
                         hasFocus() { return document.activeElement === input; },
+                        // Keep actions in place if a canvas tap blurs the field before click release.
+                        ownsLift() { return lastFocused === input; },
+                        blur() { input.blur(); },
                         remove() {
+                            fields.delete(placeField);
+                            if (lastFocused === input) lastFocused = undefined;
                             input.value = '';
                             form.remove();
                         },
                     };
                 },
             };
+            return () => fields.forEach(placeField => placeField());
         }
 
-        function installMobileLayout() {
+        function installMobileLayout(placeFields) {
             const root = document.documentElement;
+            const viewport = window.visualViewport;
             let fittedWidth = 0;
+            let fittedHeight = 0;
             let fittedOrientation;
+            let keyboardOpen = false;
 
-            function fitCanvas() {
+            function updateLayout() {
                 // The root uses 100dvh, independently of Safari's keyboard-reduced innerHeight.
                 const bounds = root.getBoundingClientRect();
                 const width = Math.round(bounds.width);
@@ -204,30 +240,43 @@
                 const rotated = width !== fittedWidth && orientation !== fittedOrientation;
                 const editing = document.activeElement?.matches('.mobile-text-field input');
                 const fullWindow = window.innerWidth === width && window.innerHeight === height;
+                const reducedViewport = viewport && fittedHeight - viewport.height * viewport.scale > 40;
+                keyboardOpen = (editing || keyboardOpen) && Boolean(reducedViewport);
                 // A blur can precede the end of the keyboard animation. Wait for full dimensions.
-                if (fittedWidth && !rotated && (editing || !fullWindow)) return;
+                if (!fittedWidth || rotated || (!editing && !keyboardOpen && fullWindow)) {
+                    const ratio = window.devicePixelRatio || 1;
+                    const pixelWidth = Math.floor(width * ratio);
+                    const pixelHeight = Math.floor(height * ratio);
+                    const cssWidth = `${Math.floor(pixelWidth / ratio)}px`;
+                    const cssHeight = `${Math.floor(pixelHeight / ratio)}px`;
+                    if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
+                    if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
+                    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+                    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+                    fittedWidth = width;
+                    fittedHeight = height;
+                    fittedOrientation = orientation;
+                }
 
-                const ratio = window.devicePixelRatio || 1;
-                const pixelWidth = Math.floor(width * ratio);
-                const pixelHeight = Math.floor(height * ratio);
-                const cssWidth = `${Math.floor(pixelWidth / ratio)}px`;
-                const cssHeight = `${Math.floor(pixelHeight / ratio)}px`;
-                if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
-                if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
-                if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
-                if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
-                fittedWidth = width;
-                fittedOrientation = orientation;
+                // Cancel any browser focus panning at normal zoom. The canvas stays put on-screen.
+                game.style.transform = viewport?.scale === 1 && (editing || keyboardOpen)
+                    ? `translate(${viewport.offsetLeft}px, ${viewport.offsetTop}px)` : '';
+                placeFields();
             }
 
-            new ResizeObserver(fitCanvas).observe(root);
-            window.addEventListener('resize', fitCanvas);
-            if (screen.orientation) screen.orientation.addEventListener('change', fitCanvas);
-            else window.addEventListener('orientationchange', fitCanvas);
-            document.addEventListener('focusout', event => {
-                if (event.target.matches('.mobile-text-field input')) requestAnimationFrame(fitCanvas);
-            });
-            fitCanvas();
+            new ResizeObserver(updateLayout).observe(root);
+            window.addEventListener('resize', updateLayout);
+            window.addEventListener('scroll', updateLayout);
+            viewport?.addEventListener('resize', updateLayout);
+            viewport?.addEventListener('scroll', updateLayout);
+            if (screen.orientation) screen.orientation.addEventListener('change', updateLayout);
+            else window.addEventListener('orientationchange', updateLayout);
+            for (const eventName of ['focusin', 'focusout']) {
+                document.addEventListener(eventName, event => {
+                    if (event.target.matches('.mobile-text-field input')) requestAnimationFrame(updateLayout);
+                });
+            }
+            updateLayout();
         }
 
         function installDesktopLayout() {
@@ -293,8 +342,7 @@
 
         if (mobileWeb) {
             document.documentElement.classList.add('mobile-web');
-            installMobileLayout();
-            installTextEntry();
+            installMobileLayout(installTextEntry());
         } else {
             installDesktopLayout();
         }
