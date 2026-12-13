@@ -124,9 +124,20 @@
             </section>
         </main>
     </div>
-    <script src="index.js"></script>
+    <script src="builds/fbcbd4701cb9000f230cb31a/index.js"></script>
     <script>
+        const releaseId = '51ffe7883e903141873739c3';
         const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":311968,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const published = /^[0-9a-f]{24}$/.test(releaseId);
+        if (published) {
+            const executable = config.executable;
+            config.executable = 'builds/fbcbd4701cb9000f230cb31a/' + executable;
+            config.mainPack = 'builds/48b5d75662b34c776d3cd781/index.pck';
+            config.fileSizes = {
+                [config.executable + '.wasm']: config.fileSizes[executable + '.wasm'],
+                [config.mainPack]: config.fileSizes[executable + '.pck'],
+            };
+        }
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
@@ -332,39 +343,93 @@
             statusText.textContent = message;
         }
 
-        if (typeof Engine === 'undefined') {
-            showStatus('The game could not load. Reload this page to try again.');
-        } else if (Engine.getMissingFeatures({ threads: false }).length) {
-            showStatus('Your browser needs WebGL 2 and WebAssembly to play Mythrilore.');
-        } else {
-            play.hidden = false;
-            play.addEventListener('click', async () => {
-                play.hidden = true;
-                progress.hidden = false;
-                showStatus('Loading Mythrilore…');
-                canvas.inert = false;
-                try {
-                    const engineConfig = mobileWeb
-                        ? { ...config, canvasResizePolicy: 0, experimentalVK: false }
-                        : { ...config, canvasResizePolicy: 0 };
-                    await new Engine(engineConfig).startGame({
-                        onProgress(current, total) {
-                            if (total > 0) {
-                                progress.max = total;
-                                progress.value = current;
-                            }
-                        },
-                    });
-                    welcome.hidden = true;
-                    if (!mobileWeb) canvas.focus({ preventScroll: true });
-                } catch (error) {
-                    console.error(error);
-                    canvas.inert = true;
-                    progress.hidden = true;
-                    showStatus('The game could not start. Reload this page to try again.');
+        let updateCheck;
+        let gameStarted = false;
+        function checkRelease() {
+            if (updateCheck) return updateCheck;
+            updateCheck = (async () => {
+                const response = await fetch(`release.json?check=${Date.now()}`, { cache: 'no-store' });
+                if (!response.ok) throw new Error('Release check failed');
+                const { id } = await response.json();
+                if (gameStarted) return true;
+                if (typeof id !== 'string' || !/^[0-9a-f]{24}$/.test(id)) {
+                    throw new Error('Invalid release identity');
                 }
-            });
+                const url = new URL(location.href);
+                if (id !== releaseId) {
+                    if (url.searchParams.has('build')) {
+                        throw new Error('The new launcher is still being published');
+                    }
+                    url.searchParams.set('build', id);
+                    url.searchParams.set('update', Date.now());
+                    location.replace(url);
+                    return false;
+                }
+                if (url.searchParams.has('build')) {
+                    url.searchParams.delete('build');
+                    url.searchParams.delete('update');
+                    history.replaceState(history.state, '', url);
+                }
+                return true;
+            })().finally(() => { updateCheck = null; });
+            return updateCheck;
         }
+
+        function checkAfterResume() {
+            if (published && !gameStarted && document.visibilityState === 'visible') {
+                checkRelease().catch(() => {});
+            }
+        }
+
+        document.addEventListener('visibilitychange', checkAfterResume);
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) checkAfterResume();
+        });
+
+        async function prepareLauncher() {
+            try {
+                if (published && !await checkRelease()) return;
+            } catch {
+                showStatus('Could not check for the latest build. Reload this page to try again.');
+                return;
+            }
+            if (typeof Engine === 'undefined') {
+                showStatus('The game could not load. Reload this page to try again.');
+            } else if (Engine.getMissingFeatures({ threads: false }).length) {
+                showStatus('Your browser needs WebGL 2 and WebAssembly to play Mythrilore.');
+            } else {
+                play.hidden = false;
+                play.addEventListener('click', async () => {
+                    gameStarted = true;
+                    play.hidden = true;
+                    progress.hidden = false;
+                    showStatus('Loading Mythrilore…');
+                    canvas.inert = false;
+                    try {
+                        const engineConfig = mobileWeb
+                            ? { ...config, canvasResizePolicy: 0, experimentalVK: false }
+                            : { ...config, canvasResizePolicy: 0 };
+                        await new Engine(engineConfig).startGame({
+                            onProgress(current, total) {
+                                if (total > 0) {
+                                    progress.max = total;
+                                    progress.value = current;
+                                }
+                            },
+                        });
+                        welcome.hidden = true;
+                        if (!mobileWeb) canvas.focus({ preventScroll: true });
+                    } catch (error) {
+                        console.error(error);
+                        canvas.inert = true;
+                        progress.hidden = true;
+                        showStatus('The game could not start. Reload this page to try again.');
+                    }
+                });
+            }
+        }
+
+        prepareLauncher();
     </script>
 </body>
 </html>
