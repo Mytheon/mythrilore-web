@@ -126,7 +126,7 @@
     </div>
     <script src="index.js"></script>
     <script>
-        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":292632,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+        const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":311968,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
         const game = document.getElementById('game');
         const canvas = document.getElementById('canvas');
         const welcome = document.getElementById('welcome');
@@ -137,18 +137,7 @@
 
         function installTextEntry() {
             const fields = new Set();
-            let lastFocused;
             window.mythriloreTextEntry = {
-                inputLift(top, bottom) {
-                    const viewport = window.visualViewport;
-                    if (!viewport) return 0;
-                    const bounds = canvas.getBoundingClientRect();
-                    if (!bounds.height) return 0;
-                    const scale = bounds.height / canvas.height;
-                    const visibleTop = (viewport.offsetTop - bounds.top + 4) / scale;
-                    const visibleBottom = (viewport.offsetTop + viewport.height - bounds.top - 4) / scale;
-                    return Math.min(Math.max(0, bottom - visibleBottom), Math.max(0, top - visibleTop));
-                },
                 bindField(label, secret, numeric, maxLength, onEvent) {
                     const form = document.createElement('form');
                     const input = document.createElement('input');
@@ -165,10 +154,7 @@
                     if (maxLength > 0) input.maxLength = maxLength;
 
                     input.addEventListener('input', () => onEvent('input', input.value));
-                    input.addEventListener('focus', () => {
-                        lastFocused = input;
-                        onEvent('focus');
-                    });
+                    input.addEventListener('focus', () => onEvent('focus'));
                     input.addEventListener('blur', () => onEvent('blur'));
                     form.addEventListener('submit', event => {
                         event.preventDefault();
@@ -186,9 +172,11 @@
                         const bounds = canvas.getBoundingClientRect();
                         const scaleX = bounds.width / canvas.width;
                         const scaleY = bounds.height / canvas.height;
-                        form.style.left = `${window.scrollX + bounds.left + x * scaleX}px`;
+                        const left = Math.max(0, Math.min(x, canvas.width));
+                        const right = Math.max(left, Math.min(x + width, canvas.width));
+                        form.style.left = `${window.scrollX + bounds.left + left * scaleX}px`;
                         form.style.top = `${window.scrollY + bounds.top + y * scaleY}px`;
-                        form.style.width = `${width * scaleX}px`;
+                        form.style.width = `${(right - left) * scaleX}px`;
                         form.style.height = `${height * scaleY}px`;
                         input.style.fontSize = `${Math.max(16, fontSize * scaleY)}px`;
                     }
@@ -199,19 +187,15 @@
                             layout = [x, y, width, height, fontSize];
                             form.hidden = width <= 0 || height <= 0;
                             input.disabled = !editable;
-                            if (form.hidden && lastFocused === input) lastFocused = undefined;
                             placeField();
                         },
                         setValue(value) {
                             if (input.value !== value) input.value = value;
                         },
                         hasFocus() { return document.activeElement === input; },
-                        // Keep actions in place if a canvas tap blurs the field before click release.
-                        ownsLift() { return lastFocused === input; },
                         blur() { input.blur(); },
                         remove() {
                             fields.delete(placeField);
-                            if (lastFocused === input) lastFocused = undefined;
                             input.value = '';
                             form.remove();
                         },
@@ -258,9 +242,6 @@
                     fittedOrientation = orientation;
                 }
 
-                // Cancel any browser focus panning at normal zoom. The canvas stays put on-screen.
-                game.style.transform = viewport?.scale === 1 && (editing || keyboardOpen)
-                    ? `translate(${viewport.offsetLeft}px, ${viewport.offsetTop}px)` : '';
                 placeFields();
             }
 
@@ -268,7 +249,6 @@
             window.addEventListener('resize', updateLayout);
             window.addEventListener('scroll', updateLayout);
             viewport?.addEventListener('resize', updateLayout);
-            viewport?.addEventListener('scroll', updateLayout);
             if (screen.orientation) screen.orientation.addEventListener('change', updateLayout);
             else window.addEventListener('orientationchange', updateLayout);
             for (const eventName of ['focusin', 'focusout']) {
